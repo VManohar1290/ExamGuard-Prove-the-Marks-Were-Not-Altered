@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with institutional role and academic metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin", "coe"] },
+        "identifier": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "updatedAt"]
+    },
+    "InstitutionConfig": {
+      "title": "InstitutionConfig",
+      "description": "Public institution branding, contact details, and active crest SVG metadata",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "activeCrestId": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortName", "contactEmail", "updatedAt"]
+    },
+    "SvgAsset": {
+      "title": "SvgAsset",
+      "description": "Saved institutional crest or examination seal SVG template metadata",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["crest", "seal", "border", "badge"] },
+        "svgContent": { "type": "string", "minLength": 10, "maxLength": 60000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "category", "svgContent", "createdAt"]
+    },
+    "SavedMarkSnapshot": {
+      "title": "SavedMarkSnapshot",
+      "description": "Owner-scoped cloud backup record of a verified marks summary hash",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "component": { "type": "string", "maxLength": 64 },
+        "marksHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]+$" },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "recordId", "subjectCode", "marksHash", "version", "updatedAt"]
+    },
+    "CloudNotification": {
+      "title": "CloudNotification",
+      "description": "Personal notification synced to an authenticated user",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "category": { "type": "string", "enum": ["marks", "correction", "publication", "security", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "title", "message", "category", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile isolated to owner and verified COE/Admin"
+    },
+    "/institution/{configId}": {
+      "schema": { "$ref": "#/entities/InstitutionConfig" },
+      "description": "Publicly readable institution branding managed by verified Admin/COE"
+    },
+    "/svgAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/SvgAsset" },
+      "description": "Editable institutional SVG crest and seal library"
+    },
+    "/markSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/SavedMarkSnapshot" },
+      "description": "Owner-scoped SHA-256 marks hash verification snapshots"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/CloudNotification" },
+      "description": "User-scoped notifications with read/unread toggle"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BMS – Secure Student Marks Management System",
+  "description": "Tamper-evident academic records, role-based marks entry, correction workflows, cryptographic hash-chain auditing, official PDF marksheets with QR verification, and editable layered SVG emblem studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

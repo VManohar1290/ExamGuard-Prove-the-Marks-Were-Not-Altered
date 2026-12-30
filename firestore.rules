@@ -1,0 +1,212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'v.manohar1290@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'identifier', 'department', 'active', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['student', 'teacher', 'admin', 'coe']
+        && (!('identifier' in data) || (data.identifier is string && data.identifier.size() <= 64))
+        && (!('department' in data) || (data.department is string && data.department.size() <= 120))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstitutionConfig(data) {
+      return data.keys().hasAll(['name', 'shortName', 'contactEmail', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'shortName', 'contactEmail', 'contactPhone', 'address', 'activeCrestId', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && data.shortName is string && data.shortName.size() >= 2 && data.shortName.size() <= 24
+        && data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 200
+        && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 300))
+        && (!('activeCrestId' in data) || (data.activeCrestId is string && data.activeCrestId.size() <= 80))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSvgAsset(data) {
+      return data.keys().hasAll(['ownerUid', 'title', 'category', 'svgContent', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'title', 'category', 'svgContent', 'createdAt'])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category in ['crest', 'seal', 'border', 'badge']
+        && data.svgContent is string && data.svgContent.size() >= 10 && data.svgContent.size() <= 60000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMarkSnapshot(data) {
+      return data.keys().hasAll(['ownerUid', 'recordId', 'subjectCode', 'marksHash', 'version', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'recordId', 'subjectCode', 'component', 'marksHash', 'version', 'updatedAt'])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.recordId is string && isValidId(data.recordId)
+        && data.subjectCode is string && data.subjectCode.size() >= 2 && data.subjectCode.size() <= 32
+        && (!('component' in data) || (data.component is string && data.component.size() <= 64))
+        && data.marksHash is string && data.marksHash.size() == 64 && data.marksHash.matches('^[a-f0-9]+$')
+        && data.version is number && data.version >= 1 && data.version <= 1000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudNotification(data) {
+      return data.keys().hasAll(['userUid', 'title', 'message', 'category', 'read', 'createdAt'])
+        && data.keys().hasOnly(['userUid', 'title', 'message', 'category', 'read', 'createdAt'])
+        && data.userUid is string && isValidId(data.userUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && data.category in ['marks', 'correction', 'publication', 'security', 'system']
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    // Trusted Admin Registry (read-only for clients; written only via Firebase Console or Admin SDK)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isBootstrappedAdmin());
+      allow list, write: if false;
+    }
+
+    // User Profiles (Strict PII Isolation & Anti-Privilege-Escalation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == 'student' && incoming().active == true)
+          || isAdmin()
+        );
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && incoming().uid == existing().uid
+        && (
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'identifier', 'department', 'updatedAt'])
+          )
+          || isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Public Institution Branding (read by anyone, edited only by verified Admin)
+    match /institution/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && isValidInstitutionConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Editable Layered SVG Assets (owner-scoped or Admin)
+    match /svgAssets/{assetId} {
+      allow get: if isSignedIn() && isValidId(assetId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(assetId)
+        && isValidSvgAsset(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(assetId)
+        && isValidSvgAsset(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'svgContent']))
+          || isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(assetId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // Cloud Hash Snapshots (owner-scoped append/update, no silent tampering)
+    match /markSnapshots/{snapshotId} {
+      allow get: if isSignedIn() && isValidId(snapshotId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(snapshotId)
+        && isValidMarkSnapshot(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(snapshotId)
+        && isValidMarkSnapshot(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().recordId == existing().recordId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['marksHash', 'version', 'component', 'subjectCode', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Personal Cloud Notifications
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().userUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userUid == request.auth.uid || isAdmin());
+      allow create: if isAdmin()
+        && isValidId(notificationId)
+        && isValidCloudNotification(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(notificationId)
+        && isValidCloudNotification(incoming())
+        && incoming().userUid == existing().userUid
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().category == existing().category
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().userUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+          || isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+  }
+}
